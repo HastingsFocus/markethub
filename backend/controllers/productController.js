@@ -576,3 +576,202 @@ export const uploadProductImages = async (req, res, next) => {
     next(error);
   }
 };
+
+
+// SELLER: DELETE ONE PRODUCT IMAGE
+export const deleteProductImage = async (req, res, next) => {
+  try {
+    const { id, imageId } = req.params;
+
+    if (
+      !mongoose.isValidObjectId(id) ||
+      !mongoose.isValidObjectId(imageId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product or image ID.",
+      });
+    }
+
+    const product = await Product.findOne({
+      _id: id,
+      seller: req.user._id,
+      status: { $ne: "archived" },
+    });
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found in your listings.",
+      });
+    }
+
+    const image = product.images.id(imageId);
+
+    if (!image) {
+      return res.status(404).json({
+        success: false,
+        message: "Product image not found.",
+      });
+    }
+
+    const publicId = image.publicId;
+
+    // Remove image reference from MongoDB first.
+    image.deleteOne();
+    await product.save();
+
+    // Remove the actual image from Cloudinary.
+    let cloudinaryDeleted = false;
+
+    try {
+      const result = await cloudinary.uploader.destroy(publicId);
+      cloudinaryDeleted = result.result === "ok" ||
+        result.result === "not found";
+
+      if (!cloudinaryDeleted) {
+        console.error("Cloudinary image deletion was not confirmed:", result);
+      }
+    } catch (cloudinaryError) {
+      console.error("Cloudinary deletion error:", cloudinaryError.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: cloudinaryDeleted
+        ? "Product image deleted successfully."
+        : "Image removed from the product, but Cloudinary cleanup needs attention.",
+      cloudinaryDeleted,
+      product,
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+// SELLER: REPLACE ONE PRODUCT IMAGE
+export const replaceProductImage = async (req, res, next) => {
+  try {
+    const { id, imageId } = req.params;
+
+    if (
+      !mongoose.isValidObjectId(id) ||
+      !mongoose.isValidObjectId(imageId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product or image ID.",
+      });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a replacement image.",
+      });
+    }
+
+    const product = await Product.findOne({
+      _id: id,
+      seller: req.user._id,
+      status: { $ne: "archived" },
+    });
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found in your listings.",
+      });
+    }
+
+    const image = product.images.id(imageId);
+
+    if (!image) {
+      return res.status(404).json({
+        success: false,
+        message: "Product image not found.",
+      });
+    }
+
+    const oldPublicId = image.publicId;
+
+    // Upload the replacement image to Cloudinary.
+    const result = await new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: "markethub/products",
+          resource_type: "image",
+        },
+        (error, uploadedResult) => {
+          if (error) {
+            return reject(error);
+          }
+
+          resolve(uploadedResult);
+        }
+      );
+
+      stream.end(req.file.buffer);
+    });
+
+    // Update the existing MongoDB image record.
+    image.url = result.secure_url;
+    image.publicId = result.public_id;
+
+    try {
+      await product.save();
+    } catch (databaseError) {
+      // If saving fails, remove the newly uploaded image.
+      try {
+        await cloudinary.uploader.destroy(result.public_id);
+      } catch (cleanupError) {
+        console.error(
+          "New image cleanup failed:",
+          cleanupError.message
+        );
+      }
+
+      throw databaseError;
+    }
+
+    // The database now points to the replacement.
+    // Remove the old image from Cloudinary.
+    let oldImageDeleted = false;
+
+    try {
+      const deletionResult =
+        await cloudinary.uploader.destroy(oldPublicId);
+
+      oldImageDeleted =
+        deletionResult.result === "ok" ||
+        deletionResult.result === "not found";
+
+      if (!oldImageDeleted) {
+        console.error(
+          "Old Cloudinary image deletion was not confirmed:",
+          deletionResult
+        );
+      }
+    } catch (cloudinaryError) {
+      console.error(
+        "Old image cleanup error:",
+        cloudinaryError.message
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: oldImageDeleted
+        ? "Product image replaced successfully."
+        : "Replacement saved, but the old Cloudinary image needs cleanup.",
+      oldImageDeleted,
+      image: product.images.id(imageId),
+      product,
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};

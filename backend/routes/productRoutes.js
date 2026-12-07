@@ -9,6 +9,8 @@ import {
   updateProduct,
   archiveProduct,
   uploadProductImages,
+  deleteProductImage,
+  replaceProductImage,
 } from "../controllers/productController.js";
 
 import {
@@ -46,6 +48,23 @@ router.post(
   authorize("seller"),
   upload.array("images", 5),
   uploadProductImages
+);
+
+// SELLER: Replace one product image
+router.put(
+  "/:id/images/:imageId",
+  protect,
+  authorize("seller"),
+  upload.single("image"),
+  replaceProductImage
+);
+
+// SELLER: Delete one product image
+router.delete(
+  "/:id/images/:imageId",
+  protect,
+  authorize("seller"),
+  deleteProductImage
 );
 
 // PUBLIC: View one product

@@ -18,6 +18,7 @@ const app = express();
 // Security
 app.use(helmet());
 
+// CORS - Allow React frontend to communicate with backend
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
@@ -61,12 +62,12 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/sellers", sellerRoutes);
 app.use("/api/products", productRoutes);
 
-
-// 404 handler - MUST COME AFTER ALL ROUTES
+// 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -96,6 +97,11 @@ const startServer = async () => {
 
     app.listen(PORT, () => {
       console.log(`MarketHub server running on port ${PORT}`);
+      console.log(
+        `Frontend allowed at: ${
+          process.env.CLIENT_URL || "http://localhost:5173"
+        }`
+      );
     });
   } catch (error) {
     console.error("Failed to start MarketHub:", error.message);
