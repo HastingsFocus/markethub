@@ -3,6 +3,10 @@ import { Routes, Route } from "react-router-dom";
 
 import MainLayout from "../components/layout/MainLayout";
 import Home from "../pages/Home";
+import Shop from "../pages/Shop";
+import ProductDetails from "../pages/ProductDetails";
+import Cart from "../pages/Cart";
+import Checkout from "../pages/Checkout";
 
 // Temporary placeholders
 const PagePlaceholder = ({ title }) => {
@@ -24,20 +28,10 @@ const AppRoutes = () => {
       <Route element={<MainLayout />}>
 
         <Route path="/" element={<Home />} />
-        <Route
-          path="/shop"
-          element={<PagePlaceholder title="Shop" />}
-        />
-
-        <Route
-          path="/product/:id"
-          element={<PagePlaceholder title="Product Details" />}
-        />
-
-        <Route
-          path="/cart"
-          element={<PagePlaceholder title="Shopping Cart" />}
-        />
+        <Route path="/shop" element={<Shop />} />
+        <Route path="/product/:id" element={<ProductDetails />} />
+        <Route path="/checkout" element={<Checkout />} />
+        <Route path="/cart" element={<Cart />} />
 
         <Route
           path="/become-a-seller"

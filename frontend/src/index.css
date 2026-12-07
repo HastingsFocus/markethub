@@ -1,6 +1,41 @@
 
 @import "tailwindcss";
 
+/* =================================
+   MARKETHUB DESIGN SYSTEM
+================================= */
+
+@theme {
+  /* Brand colors */
+  --color-lime: #DEFD13;
+  --color-lime-alt: #D9FF00;
+
+  /* Neutral colors */
+  --color-ink: #0A0A0A;
+  --color-soft-black: #111111;
+  --color-white: #FFFFFF;
+
+  /* Backgrounds */
+  --color-page: #EDEDED;
+  --color-card: #F2F2F2;
+
+  /* Text */
+  --color-body: #6B6B6B;
+  --color-muted: #9A9A9A;
+
+  /* Product colors */
+  --color-product-grey: #8A8D8B;
+  --color-product-navy: #2A2E3A;
+
+  /* Fonts */
+  --font-display: "Anton", sans-serif;
+  --font-sans: "Inter", sans-serif;
+}
+
+/* =================================
+   GLOBAL RESET
+================================= */
+
 * {
   box-sizing: border-box;
 }
@@ -12,8 +47,10 @@ html {
 body {
   margin: 0;
   min-width: 320px;
-  font-family: Arial, Helvetica, sans-serif;
-  background: #f8fafc;
+  font-family: var(--font-sans);
+  background: var(--color-white);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
 }
 
 button,
@@ -26,4 +63,43 @@ select {
 button,
 a {
   -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Display typography */
+
+.font-display {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+
+/* Reusable layout container */
+
+.container-main {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+/* Reusable cards */
+
+.card-white {
+  background: var(--color-white);
+  border-radius: 24px;
+}
+
+.card-black {
+  background: var(--color-ink);
+  color: var(--color-white);
+  border-radius: 24px;
 }
