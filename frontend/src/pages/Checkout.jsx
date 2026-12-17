@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,8 @@ import {
   Store,
   UserRound,
 } from "lucide-react";
+
+import { createCheckout } from "../services/paymentService";
 
 const CART_KEY = "markethub_cart";
 
@@ -54,10 +56,12 @@ const paymentMethods = [
 ];
 
 const Checkout = () => {
+  const navigate = useNavigate();
+
   const [cart, setCart] = useState(readCart);
   const [paymentMethod, setPaymentMethod] = useState("airtel_money");
   const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState("");
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -72,7 +76,7 @@ const Checkout = () => {
   useEffect(() => {
     const syncCart = () => {
       setCart(readCart());
-      setSubmitted(false);
+      setError("");
     };
 
     window.addEventListener("markethub-cart-updated", syncCart);
@@ -130,39 +134,104 @@ const Checkout = () => {
       [name]: value,
     }));
 
-    setSubmitted(false);
+    setError("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (cart.length === 0) return;
+    if (submitting) return;
 
-    const invalidStock = cart.some((item) => {
-      const stock = Number(item.stock);
-      const quantity = Number(item.quantity) || 1;
+    setError("");
 
-      return (
-        !Number.isFinite(stock) ||
-        stock <= 0 ||
-        quantity > stock
+    if (cart.length === 0) {
+      setError("Your cart is empty. Please add products before checkout.");
+      return;
+    }
+
+    // Validate the product identifiers and quantities before sending.
+    const invalidItems = cart.some(
+      (item) =>
+        !item.productId ||
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) < 1
+    );
+
+    if (invalidItems) {
+      setError(
+        "Your cart contains an invalid product or quantity. Please review your cart."
       );
-    });
-
-    if (invalidStock) {
-      alert("One or more products have insufficient stock. Please review your cart.");
       return;
     }
 
     setSubmitting(true);
-    setSubmitted(false);
 
-    // Frontend checkout validation only.
-    // Actual order creation and payment will be connected to the backend.
-    setTimeout(() => {
+    try {
+      const checkoutData = {
+        items: cart.map((item) => ({
+          productId: item.productId,
+          quantity: Number(item.quantity),
+        })),
+
+        customer: {
+          fullName: formData.fullName.trim(),
+          email: formData.email.trim(),
+          phone: formData.phone.trim(),
+        },
+
+        delivery: {
+          district: formData.district.trim(),
+          city: formData.city.trim(),
+          address: formData.address.trim(),
+          deliveryInstructions: formData.deliveryInstructions.trim(),
+        },
+
+        paymentMethod,
+      };
+
+      const response = await createCheckout(checkoutData);
+
+      if (!response?.success || !response?.data?.txRef) {
+        throw new Error(
+          response?.message || "Unable to create your checkout."
+        );
+      }
+
+      const {
+        txRef,
+        checkoutUrl,
+        mockMode,
+      } = response.data;
+
+      // Development: open the payment result page with mock controls.
+      if (mockMode) {
+        navigate(
+          `/payment/result?tx_ref=${encodeURIComponent(txRef)}&mock=true`
+        );
+        return;
+      }
+
+      // Production: redirect to the PayChangu hosted checkout.
+      if (checkoutUrl) {
+        window.location.assign(checkoutUrl);
+        return;
+      }
+
+      throw new Error(
+        "Checkout was created, but no payment destination was provided. Please contact support."
+      );
+    } catch (err) {
+      console.error("Checkout error:", err);
+
+      const message =
+        err.response?.data?.message ||
+        err.message ||
+        "Something went wrong while creating your checkout. Please try again.";
+
+      setError(message);
+    } finally {
       setSubmitting(false);
-      setSubmitted(true);
-    }, 500);
+    }
   };
 
   if (cart.length === 0) {
@@ -253,7 +322,6 @@ const Checkout = () => {
           onSubmit={handleSubmit}
           className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[1fr_390px]"
         >
-          {/* Checkout Form */}
           <div className="space-y-7">
             {/* Customer Information */}
             <section className="rounded-3xl bg-white p-6 shadow-sm sm:p-8">
@@ -274,10 +342,7 @@ const Checkout = () => {
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <label
-                    htmlFor="fullName"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="fullName" className="mb-2 block text-xs font-bold text-ink">
                     Full name *
                   </label>
 
@@ -296,10 +361,7 @@ const Checkout = () => {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="email"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="email" className="mb-2 block text-xs font-bold text-ink">
                     Email address *
                   </label>
 
@@ -317,10 +379,7 @@ const Checkout = () => {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="phone"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="phone" className="mb-2 block text-xs font-bold text-ink">
                     Phone number *
                   </label>
 
@@ -358,10 +417,7 @@ const Checkout = () => {
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="district"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="district" className="mb-2 block text-xs font-bold text-ink">
                     District *
                   </label>
 
@@ -379,10 +435,7 @@ const Checkout = () => {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="city"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="city" className="mb-2 block text-xs font-bold text-ink">
                     City / Town *
                   </label>
 
@@ -400,10 +453,7 @@ const Checkout = () => {
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label
-                    htmlFor="address"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="address" className="mb-2 block text-xs font-bold text-ink">
                     Physical delivery address *
                   </label>
 
@@ -422,10 +472,7 @@ const Checkout = () => {
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label
-                    htmlFor="deliveryInstructions"
-                    className="mb-2 block text-xs font-bold text-ink"
-                  >
+                  <label htmlFor="deliveryInstructions" className="mb-2 block text-xs font-bold text-ink">
                     Additional delivery instructions
                     <span className="ml-2 font-normal text-muted">
                       (Optional)
@@ -484,7 +531,7 @@ const Checkout = () => {
                         checked={selected}
                         onChange={() => {
                           setPaymentMethod(method.id);
-                          setSubmitted(false);
+                          setError("");
                         }}
                         className="h-4 w-4 accent-black"
                       />
@@ -503,10 +550,7 @@ const Checkout = () => {
                       </div>
 
                       {selected && (
-                        <CheckCircle2
-                          size={20}
-                          className="text-ink"
-                        />
+                        <CheckCircle2 size={20} className="text-ink" />
                       )}
                     </label>
                   );
@@ -514,9 +558,8 @@ const Checkout = () => {
               </div>
 
               <p className="mt-5 rounded-xl bg-page p-4 text-xs leading-5 text-body">
-                Your payment will be securely processed through PayChangu
-                when payment integration is enabled. No card or mobile money
-                PIN details are collected on this page.
+                Your payment will be processed securely through PayChangu.
+                No card details or mobile money PINs are collected on this page.
               </p>
             </section>
           </div>
@@ -540,62 +583,60 @@ const Checkout = () => {
               </p>
 
               <div className="mt-6 space-y-6">
-                {Object.entries(groupedOrders).map(
-                  ([sellerName, items]) => (
-                    <div key={sellerName}>
-                      <div className="mb-3 flex items-center gap-2">
-                        <Store size={15} className="text-body" />
-                        <p className="text-xs font-black text-ink">
-                          {sellerName}
-                        </p>
-                      </div>
+                {Object.entries(groupedOrders).map(([sellerName, items]) => (
+                  <div key={sellerName}>
+                    <div className="mb-3 flex items-center gap-2">
+                      <Store size={15} className="text-body" />
+                      <p className="text-xs font-black text-ink">
+                        {sellerName}
+                      </p>
+                    </div>
 
-                      <div className="space-y-4">
-                        {items.map((item) => (
-                          <div
-                            key={item.productId}
-                            className="flex items-center gap-3"
-                          >
-                            <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gray-100">
-                              {item.image ? (
-                                <img
-                                  src={item.image}
-                                  alt={item.name}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-full items-center justify-center text-gray-400">
-                                  <Package size={22} />
-                                </div>
-                              )}
+                    <div className="space-y-4">
+                      {items.map((item) => (
+                        <div
+                          key={item.productId}
+                          className="flex items-center gap-3"
+                        >
+                          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-gray-100">
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full items-center justify-center text-gray-400">
+                                <Package size={22} />
+                              </div>
+                            )}
 
-                              <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-white">
-                                {item.quantity}
-                              </span>
-                            </div>
+                            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1 text-[10px] font-bold text-white">
+                              {item.quantity}
+                            </span>
+                          </div>
 
-                            <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-xs font-bold text-ink">
-                                {item.name}
-                              </p>
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-xs font-bold text-ink">
+                              {item.name}
+                            </p>
 
-                              <p className="mt-1 text-[11px] text-body">
-                                Qty: {item.quantity}
-                              </p>
-                            </div>
-
-                            <p className="shrink-0 text-xs font-black text-ink">
-                              {formatPrice(
-                                (Number(item.price) || 0) *
-                                  (Number(item.quantity) || 0)
-                              )}
+                            <p className="mt-1 text-[11px] text-body">
+                              Qty: {item.quantity}
                             </p>
                           </div>
-                        ))}
-                      </div>
+
+                          <p className="shrink-0 text-xs font-black text-ink">
+                            {formatPrice(
+                              (Number(item.price) || 0) *
+                                (Number(item.quantity) || 0)
+                            )}
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  )
-                )}
+                  </div>
+                ))}
               </div>
 
               <div className="mt-6 space-y-4 border-t border-gray-100 pt-5">
@@ -629,13 +670,31 @@ const Checkout = () => {
                 need to be confirmed before payment.
               </p>
 
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-700"
+                >
+                  {error}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={submitting}
                 className="mt-7 flex w-full items-center justify-center gap-3 rounded-full bg-lime px-6 py-4 text-sm font-black uppercase tracking-wide text-ink transition hover:bg-ink hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {submitting ? "Validating..." : "Continue to payment"}
-                {!submitting && <ArrowRight size={18} />}
+                {submitting ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink border-t-transparent" />
+                    Creating checkout...
+                  </>
+                ) : (
+                  <>
+                    Continue to payment
+                    <ArrowRight size={18} />
+                  </>
+                )}
               </button>
 
               <div className="mt-5 flex items-center justify-center gap-2 text-xs text-body">
@@ -653,37 +712,13 @@ const Checkout = () => {
               </div>
 
               <p className="mt-3 text-xs leading-6 text-gray-400">
-                You can shop from multiple sellers in one checkout.
-                MarketHub will organise the purchase into separate seller
-                orders when order processing is connected.
+                Shop from multiple sellers in one checkout. MarketHub
+                automatically organises your purchase into separate seller
+                orders while processing one payment.
               </p>
             </div>
           </aside>
         </form>
-
-        {submitted && (
-          <div className="mt-8 rounded-2xl border border-lime bg-white p-5 shadow-sm">
-            <div className="flex items-start gap-3">
-              <CheckCircle2
-                size={23}
-                className="mt-0.5 shrink-0 text-green-600"
-              />
-
-              <div>
-                <h3 className="font-black text-ink">
-                  Checkout details validated!
-                </h3>
-
-                <p className="mt-1 text-sm leading-6 text-body">
-                  Your customer and delivery information has passed
-                  frontend validation. The next step is connecting the
-                  backend order creation and PayChangu payment process.
-                  No order or payment has been created yet.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
       </main>
     </div>
   );

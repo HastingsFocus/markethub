@@ -1,4 +1,4 @@
-
+import "dotenv/config";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 
@@ -354,6 +354,48 @@ export const createCheckout = async (req, res) => {
       await payment.save({ session });
     });
 
+
+    // DEVELOPMENT-ONLY MOCK PAYMENT MODE
+    if (
+      process.env.NODE_ENV !== "production" &&
+      process.env.MOCK_PAYMENTS === "true"
+    ) {
+      const backendUrl = process.env.BACKEND_URL;
+
+      if (!backendUrl) {
+        throw new Error("BACKEND_URL must be configured.");
+      }
+
+      await Payment.updateOne(
+        { _id: paymentId, status: "pending" },
+        {
+          $set: {
+            providerResponse: {
+              mockPayment: true,
+              message: "Development mock checkout created.",
+            },
+          },
+        }
+      );
+
+      return res.status(201).json({
+        success: true,
+        message:
+          "Development checkout created. Simulate the payment to continue.",
+        data: {
+          txRef,
+          amount: grandTotal,
+          currency: CURRENCY,
+          checkoutUrl: null,
+          mockMode: true,
+          mockEndpoint: `${backendUrl}/api/payments/mock/${txRef}`,
+          expiresAt,
+          sellerOrders: sellerGroups.size,
+        },
+      });
+    }
+
+
     // The database transaction is committed before contacting PayChangu.
     const backendUrl = process.env.BACKEND_URL;
     const clientUrl = process.env.CLIENT_URL;
@@ -490,11 +532,10 @@ const markPaymentAsPaid = async (paymentId, transaction) => {
   try {
     await session.withTransaction(async () => {
       const payment = await Payment.findOneAndUpdate(
-        {
-          _id: paymentId,
-          status: "pending",
-          expiresAt: { $gt: new Date() },
-        },
+  {
+    _id: paymentId,
+    status: "pending",
+  },
         {
           $set: {
             status: "paid",
@@ -678,22 +719,24 @@ export const verifyCheckoutPayment = async (req, res) => {
 
     // Verify directly with PayChangu whenever payment is still pending.
     // Do not rely on the browser redirect or expiry timestamp alone.
-    if (payment.status === "pending") {
-      try {
-        const transaction = await verifyProviderPayment(
-          payment.txRef,
-          payment.amount
-        );
+    if (
+  payment.status === "pending" &&
+  payment.providerResponse?.mockPayment !== true
+) {
+  try {
+    const transaction = await verifyProviderPayment(
+      payment.txRef,
+      payment.amount
+    );
 
-        await markPaymentAsPaid(payment._id, transaction);
-      } catch (verificationError) {
-        // A pending payment is normal while the customer is completing checkout.
-        console.log(
-          "Payment not yet confirmed:",
-          verificationError.message
-        );
-      }
-    }
+    await markPaymentAsPaid(payment._id, transaction);
+  } catch (verificationError) {
+    console.log(
+      "Payment not yet confirmed:",
+      verificationError.message
+    );
+  }
+}
 
     // Fetch the latest payment status after verification.
     const updatedPayment = await Payment.findById(payment._id);
@@ -734,5 +777,152 @@ export const verifyCheckoutPayment = async (req, res) => {
     });
   }
 };
+
+
+export const simulateMockPayment = async (req, res) => {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.MOCK_PAYMENTS !== "true"
+  ) {
+    return res.status(404).json({
+      success: false,
+      message: "Mock payments are disabled.",
+    });
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    const { txRef } = req.params;
+    const { status } = req.body;
+
+    if (!["success", "failed", "pending"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be success, failed or pending.",
+      });
+    }
+
+    const payment = await Payment.findOne({ txRef });
+
+    if (!payment) {
+      return res.status(404).json({
+        success: false,
+        message: "Payment not found.",
+      });
+    }
+
+    if (payment.providerResponse?.mockPayment !== true) {
+      return res.status(400).json({
+        success: false,
+        message: "This is not a mock payment.",
+      });
+    }
+
+    if (payment.status !== "pending") {
+      return res.status(409).json({
+        success: false,
+        message: `Payment is already ${payment.status}.`,
+      });
+    }
+
+    if (status === "success") {
+      const transaction = {
+        tx_ref: txRef,
+        reference: `MOCK-${txRef}`,
+        amount: payment.amount,
+        currency: payment.currency,
+        status: "success",
+        mockPayment: true,
+      };
+
+      await markPaymentAsPaid(payment._id, transaction);
+    }
+
+    if (status === "failed") {
+      await session.withTransaction(async () => {
+        const pendingPayment = await Payment.findOneAndUpdate(
+          { _id: payment._id, status: "pending" },
+          {
+            $set: {
+              status: "failed",
+              providerResponse: {
+                mockPayment: true,
+                simulatedStatus: "failed",
+              },
+              verifiedAt: new Date(),
+            },
+          },
+          { new: true, session }
+        );
+
+        if (!pendingPayment) {
+          throw new Error("Payment is no longer pending.");
+        }
+
+        const orders = await Order.find({
+          payment: payment._id,
+        }).session(session);
+
+        for (const order of orders) {
+          for (const item of order.items) {
+            await Product.updateOne(
+              { _id: item.product },
+              { $inc: { stock: item.quantity } },
+              { session }
+            );
+          }
+        }
+
+        await Order.updateMany(
+          { payment: payment._id, paymentStatus: "pending" },
+          {
+            $set: {
+              status: "cancelled",
+              paymentStatus: "failed",
+            },
+          },
+          { session }
+        );
+      });
+    }
+
+    if (status === "pending") {
+      await Payment.updateOne(
+        { _id: payment._id, status: "pending" },
+        {
+          $set: {
+            providerResponse: {
+              mockPayment: true,
+              simulatedStatus: "pending",
+            },
+          },
+        }
+      );
+    }
+
+    const updatedPayment = await Payment.findById(payment._id);
+
+    return res.status(200).json({
+      success: true,
+      message: `Mock payment result: ${status}.`,
+      data: {
+        txRef: updatedPayment.txRef,
+        amount: updatedPayment.amount,
+        status: updatedPayment.status,
+      },
+    });
+  } catch (error) {
+    console.error("Mock payment error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Unable to simulate payment.",
+    });
+  } finally {
+    await session.endSession();
+  }
+};
+
 
 

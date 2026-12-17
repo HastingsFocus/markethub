@@ -7,6 +7,7 @@ import Shop from "../pages/Shop";
 import ProductDetails from "../pages/ProductDetails";
 import Cart from "../pages/Cart";
 import Checkout from "../pages/Checkout";
+import PaymentResult from "../pages/PaymentResult";
 
 // Temporary placeholders
 const PagePlaceholder = ({ title }) => {
@@ -32,6 +33,12 @@ const AppRoutes = () => {
         <Route path="/product/:id" element={<ProductDetails />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/cart" element={<Cart />} />
+
+        {/* PAYMENT RESULT */}
+        <Route
+          path="/payment/result"
+          element={<PaymentResult />}
+        />
 
         <Route
           path="/become-a-seller"

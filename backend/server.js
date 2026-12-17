@@ -7,9 +7,11 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 
 import connectDB from "./config/db.js";
+
 import authRoutes from "./routes/authRoutes.js";
 import sellerRoutes from "./routes/sellerRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
+import paymentRoutes from "./routes/paymentRoutes.js";
 
 dotenv.config();
 
@@ -27,8 +29,19 @@ app.use(
 );
 
 // Request parsing
-app.use(express.json({ limit: "10mb" }));
+// Capture raw JSON body for PayChangu webhook signature verification.
+app.use(
+  express.json({
+    limit: "10mb",
+    verify: (req, res, buffer) => {
+      req.rawBody = Buffer.from(buffer);
+    },
+  })
+);
+
 app.use(express.urlencoded({ extended: true }));
+
+// Parse cookies before routes that use authentication cookies.
 app.use(cookieParser());
 
 // API rate limiting
@@ -37,6 +50,10 @@ const apiLimiter = rateLimit({
   limit: 200,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+
+  // PayChangu webhook notifications should not be blocked
+  // by the general API rate limit.
+  skip: (req) => req.path === "/payments/webhook",
 });
 
 app.use("/api", apiLimiter);
@@ -66,6 +83,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/sellers", sellerRoutes);
 app.use("/api/products", productRoutes);
+app.use("/api/payments", paymentRoutes);
 
 // 404 handler
 app.use((req, res) => {
@@ -97,6 +115,7 @@ const startServer = async () => {
 
     app.listen(PORT, () => {
       console.log(`MarketHub server running on port ${PORT}`);
+
       console.log(
         `Frontend allowed at: ${
           process.env.CLIENT_URL || "http://localhost:5173"
